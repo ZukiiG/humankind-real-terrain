@@ -10,12 +10,13 @@ using UnityEngine;
 
 namespace RealTerrain
 {
-    [BepInPlugin(Id, "Humankind Real Terrain", "1.0.1")]
+    [BepInPlugin(Id, "Humankind Real Terrain", "1.0.3")]
     public sealed class Plugin : BaseUnityPlugin
     {
         internal const string Id = "local.humankind.realterrain";
         internal static bool Enabled;
         internal static float MaxZoom;
+
         internal static BepInEx.Logging.ManualLogSource Log;
         private ConfigEntry<bool> enabledSetting;
         private ConfigEntry<float> zoom;
@@ -37,6 +38,7 @@ namespace RealTerrain
             try
             {
                 CameraAccess.Initialize();
+                FimsFade.Initialize();
                 harmony.PatchAll(typeof(Plugin).Assembly);
                 Logger.LogInfo("Real Terrain loaded. Press " + menuKey.Value + " for settings.");
             }
@@ -50,6 +52,8 @@ namespace RealTerrain
         private void Sync()
         {
             Enabled = enabledSetting.Value;
+
+
             MaxZoom = Math.Max(0f, Math.Min(1f, zoom.Value));
         }
         private void Update()
@@ -69,11 +73,13 @@ namespace RealTerrain
             draftEnabled = GUI.Toggle(new Rect(15, 26, 295, 23), draftEnabled, " Use realistic terrain");
             GUI.Label(new Rect(15, 52, 295, 22), "Maximum zoom ratio: " + draftZoom.ToString("0.00"));
             draftZoom = GUI.HorizontalSlider(new Rect(15, 78, 295, 22), draftZoom, 0f, 1f);
-            GUI.Label(new Rect(15, 98, 295, 22), "1.00 keeps real terrain at all zoom levels.");
+            GUI.Label(new Rect(15, 98, 295, 22), "1.00 keeps terrain at all zooms outside special views.");
             if (GUI.Button(new Rect(15, 126, 145, 26), "Apply and save"))
             {
                 enabledSetting.Value = draftEnabled;
                 zoom.Value = draftZoom;
+
+
                 Sync();
                 Config.Save();
             }
@@ -91,127 +97,319 @@ namespace RealTerrain
 
     internal static class CameraAccess
     {
-        internal static Type Provider, Layers;
-        internal static FieldInfo Sorted, ZoomProvider, FeatureFlags, SelectionFlags;
-        internal static PropertyInfo ZoomRatio;
-        internal static Func<object, object> ReadSorted, ReadProvider;
+        internal static Type Controller, FeatureProvider, TerrainProvider;
+        internal static Func<object, object> ReadFeatureProvider, ReadTerrainFeatureProvider;
         internal static Func<object, float> ReadZoom;
+        internal static Action<object, int, bool> SetFeature;
+        internal static Action<object> RestoreLayer;
+        internal static Func<object, int> ReadCurrentLayer;
+        internal static Func<object, uint> ReadHidden, ReadCurrentHidden;
+        internal static Func<object, int> ReadModifier;
+        internal static Func<object, bool> ReadNativePaper;
+        internal static bool OverrideActive;
 
-        private static Func<object, object> Reader(FieldInfo field)
+        private static Func<object, T> ReadField<T>(FieldInfo field, FieldInfo nested = null)
         {
             var obj = Expression.Parameter(typeof(object), "instance");
-            var value = Expression.Field(Expression.Convert(obj, field.DeclaringType), field);
-            return Expression.Lambda<Func<object, object>>(Expression.Convert(value, typeof(object)), obj).Compile();
-        }
-        private static ConditionalWeakTable<Array, LayerState> states = new ConditionalWeakTable<Array, LayerState>();
-        internal static void Initialize()
-        {
-            var asm = Assembly.Load("Amplitude.Mercury.Terrain");
-            Provider = asm.GetType("Amplitude.Mercury.Terrain.CameraLayersProvider", true);
-            Layers = asm.GetType("Amplitude.Mercury.Terrain.CameraLayers", true);
-            var layer = Layers.GetNestedType("Layer", BindingFlags.Public | BindingFlags.NonPublic);
-            Sorted = AccessTools.Field(Provider, "sortedLayers");
-            ZoomProvider = AccessTools.Field(Provider, "cameraZoomRatioProvider");
-            ZoomRatio = AccessTools.Property(ZoomProvider.FieldType, "ZoomRatio");
-            FeatureFlags = AccessTools.Field(layer, "RenderFeatureFlags");
-            SelectionFlags = AccessTools.Field(FeatureFlags.FieldType, "SelectionFlags0");
-            if (Sorted == null || ZoomRatio == null || SelectionFlags == null ||
-                AccessTools.Method(Provider, "SetCurrentCameraLayer") == null ||
-                AccessTools.Method(Layers, "FillLayersSortedCopy") == null)
-                throw new MissingMemberException("Camera layer interface changed.");
-            ReadSorted = Reader(Sorted);
-            ReadProvider = Reader(ZoomProvider);
-            var obj = Expression.Parameter(typeof(object), "provider");
-            var value = Expression.Property(Expression.Convert(obj, ZoomRatio.DeclaringType), ZoomRatio);
-            ReadZoom = Expression.Lambda<Func<object, float>>(value, obj).Compile();
+            Expression value = Expression.Field(Expression.Convert(obj, field.DeclaringType), field);
+            if (nested != null) value = Expression.Field(value, nested);
+            return Expression.Lambda<Func<object, T>>(value, obj).Compile();
         }
 
-        internal sealed class LayerState
+        internal static void Initialize()
         {
-            internal readonly uint[] Original;
-            internal bool Applied;
-            internal LayerState(Array layers)
-            {
-                Original = new uint[layers.Length];
-                for (int i = 0; i < layers.Length; i++)
-                    Original[i] = (uint)SelectionFlags.GetValue(FeatureFlags.GetValue(layers.GetValue(i)));
-            }
-            internal void Apply(Array layers, bool real)
-            {
-                for (int i = 0; i < layers.Length; i++)
-                {
-                    object layer = layers.GetValue(i);
-                    object flags = FeatureFlags.GetValue(layer);
-                    // Bits 0-2 select realistic, topographic, and diplomatic terrain.
-                    uint value = real ? ((Original[i] & ~7u) | 1u) : Original[i];
-                    SelectionFlags.SetValue(flags, value);
-                    FeatureFlags.SetValue(layer, flags);
-                    layers.SetValue(layer, i);
-                }
-                Applied = real;
-            }
+            Controller = Assembly.Load("Assembly-CSharp")
+                .GetType("Amplitude.Mercury.Presentation.PresentationCameraController", true);
+            FeatureProvider = Assembly.Load("Amplitude.Mercury.Fx")
+                .GetType("Amplitude.Mercury.Fx.RenderFeatureProvider", true);
+            TerrainProvider = Assembly.Load("Amplitude.Mercury.Terrain")
+                .GetType("Amplitude.Mercury.Terrain.CameraLayersProvider", true);
+            var terrainFeatureField = AccessTools.Field(TerrainProvider, "renderFeatureProvider");
+            var featureField = AccessTools.Field(Controller, "featureProvider");
+            var ratio = AccessTools.Property(Controller, "ZoomRatio");
+            var setter = AccessTools.Method(FeatureProvider, "SetRenderFeatureState");
+            var restore = AccessTools.Method(Controller, "OnCameraLayerChanged");
+            if (terrainFeatureField == null || featureField == null || ratio == null || setter == null || restore == null ||
+                AccessTools.Method(Controller, "OnLateUpdate") == null)
+                throw new MissingMemberException("Presentation camera interface changed.");
+
+            var currentField = AccessTools.Field(TerrainProvider, "currentCameraLayer");
+            var hiddenField = AccessTools.Field(TerrainProvider, "hiddenRenderFeatures");
+            var currentHiddenField = AccessTools.Field(TerrainProvider, "currentHiddenRenderFeatures");
+            if (currentField == null || hiddenField == null || currentHiddenField == null)
+                throw new MissingFieldException("Terrain layer interface changed.");
+            var flags = AccessTools.Field(hiddenField.FieldType, "SelectionFlags0");
+            if (flags == null) throw new MissingFieldException("Terrain render flags changed.");
+            ReadCurrentLayer = ReadField<int>(currentField);
+            ReadHidden = ReadField<uint>(hiddenField, flags);
+            ReadCurrentHidden = ReadField<uint>(currentHiddenField, flags);
+
+            var obj = Expression.Parameter(typeof(object), "instance");
+            var controller = Expression.Convert(obj, Controller);
+            ReadFeatureProvider = Expression.Lambda<Func<object, object>>(
+                Expression.Convert(Expression.Field(controller, featureField), typeof(object)), obj).Compile();
+            ReadTerrainFeatureProvider = Expression.Lambda<Func<object, object>>(
+                Expression.Convert(Expression.Field(Expression.Convert(obj, TerrainProvider), terrainFeatureField), typeof(object)), obj).Compile();
+            ReadZoom = Expression.Lambda<Func<object, float>>(
+                Expression.Property(controller, ratio), obj).Compile();
+            RestoreLayer = Expression.Lambda<Action<object>>(
+                Expression.Call(controller, restore), obj).Compile();
+
+            var modifierField = AccessTools.Field(Controller, "CameraLayerModifier");
+            var modifierId = AccessTools.Field(modifierField.FieldType, "ID");
+            var profileField = AccessTools.Field(Controller, "currentProfile");
+            var layerArrayField = AccessTools.Field(profileField.FieldType, "CameraLayers");
+            var layerIndexField = AccessTools.Field(Controller, "currentLayerIndex");
+            var layerFlagsField = AccessTools.Field(layerArrayField.FieldType.GetElementType(), "TerrainRenderFeatureFlags");
+            var selectionField = AccessTools.Field(layerFlagsField.FieldType, "SelectionFlags0");
+            if (modifierId == null || selectionField == null)
+                throw new MissingFieldException("Camera view interface changed.");
+            ReadModifier = Expression.Lambda<Func<object, int>>(
+                Expression.Convert(Expression.Field(Expression.Field(controller, modifierField), modifierId), typeof(int)), obj).Compile();
+            var array = Expression.Field(Expression.Field(controller, profileField), layerArrayField);
+            var layerIndex = Expression.Field(controller, layerIndexField);
+            var layer = Expression.ArrayIndex(array, layerIndex);
+            var flagsValue = Expression.Field(Expression.Field(layer, layerFlagsField), selectionField);
+            var valid = Expression.AndAlso(Expression.NotEqual(array, Expression.Constant(null, array.Type)),
+                Expression.AndAlso(Expression.GreaterThanOrEqual(layerIndex, Expression.Constant(0)),
+                    Expression.LessThan(layerIndex, Expression.ArrayLength(array))));
+            ReadNativePaper = Expression.Lambda<Func<object, bool>>(
+                Expression.AndAlso(valid, Expression.NotEqual(
+                    Expression.And(flagsValue, Expression.Constant(6u)), Expression.Constant(0u))), obj).Compile();
+            var index = Expression.Parameter(typeof(int), "index");
+            var enabled = Expression.Parameter(typeof(bool), "enabled");
+            var option = Expression.Constant(Enum.ToObject(setter.GetParameters()[2].ParameterType, 0));
+            SetFeature = Expression.Lambda<Action<object, int, bool>>(
+                Expression.Call(Expression.Convert(obj, FeatureProvider), setter, index, enabled, option),
+                obj, index, enabled).Compile();
         }
-        internal static LayerState State(Array layers)
+
+        internal static bool ShouldOverride(bool enabled, float maximum, float ratio)
         {
-            return states.GetValue(layers, a => new LayerState(a));
+            return enabled && (maximum >= 1f || ratio <= maximum);
         }
-        internal static void Forget(Array layers)
+
+        internal static void ApplyFeature(int index, ref bool enabled)
         {
-            if (layers != null) states.Remove(layers);
+            if (!OverrideActive) return;
+            if (index == 0) enabled = true;
+            else if (index == 1 || index == 2) enabled = false;
         }
     }
 
     [HarmonyPatch]
-    internal static class LayersCopied
+    internal static class CameraLayerUpdate
+    {
+        private static bool failed, seen;
+        private static MethodBase TargetMethod()
+        {
+            return AccessTools.Method(CameraAccess.Controller, "OnLateUpdate");
+        }
+
+        private static void Prefix(object __instance, out bool __state)
+        {
+            __state = false;
+            if (failed) return;
+            try
+            {
+                if (CameraAccess.ReadFeatureProvider(__instance) == null) return;
+                float ratio = CameraAccess.ReadZoom(__instance);
+                int modifier = CameraAccess.ReadModifier(__instance);
+                bool special = modifier == 3 || modifier == 4;
+                bool active = !special && CameraAccess.ShouldOverride(Plugin.Enabled, Plugin.MaxZoom, ratio);
+                __state = active != CameraAccess.OverrideActive || (!seen && active);
+                seen = true;
+                if (__state)
+                {
+                    CameraAccess.OverrideActive = active;
+                    if (Plugin.Log != null)
+                        Plugin.Log.LogInfo("Terrain override " + (active ? "active" : "inactive") +
+                            " at zoom " + ratio.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture));
+                    seen = true;
+                }
+            }
+            catch (Exception ex) { Stop(ex); }
+        }
+
+        private static void Postfix(object __instance, bool __state)
+        {
+            if (!__state || failed) return;
+            try
+            {
+                if (CameraAccess.OverrideActive)
+                {
+                    object provider = CameraAccess.ReadFeatureProvider(__instance);
+                    if (provider == null) return;
+                    CameraAccess.SetFeature(provider, 0, true);
+                    CameraAccess.SetFeature(provider, 1, false);
+                    CameraAccess.SetFeature(provider, 2, false);
+                }
+                else
+                {
+                    TerrainLayerChanged.Restore();
+                    CameraAccess.RestoreLayer(__instance);
+                }
+            }
+            catch (Exception ex) { Stop(ex); }
+        }
+
+        private static void Stop(Exception ex)
+        {
+            failed = true;
+            CameraAccess.OverrideActive = false;
+            if (Plugin.Log != null) Plugin.Log.LogError("Terrain camera tracking stopped. " + ex);
+        }
+    }
+
+    internal static class TerrainOverride
+    {
+        internal static void Apply(object provider)
+        {
+            if (!CameraAccess.OverrideActive || provider == null) return;
+            CameraAccess.SetFeature(provider, 0, true);
+            CameraAccess.SetFeature(provider, 1, false);
+            CameraAccess.SetFeature(provider, 2, false);
+        }
+    }
+
+    [HarmonyPatch]
+    internal static class PresentationLayerChanged
     {
         private static MethodBase TargetMethod()
         {
-            return AccessTools.Method(CameraAccess.Layers, "FillLayersSortedCopy");
+            return AccessTools.Method(CameraAccess.Controller, "OnCameraLayerChanged");
         }
-        private static void Postfix(object __0)
+        private static void Postfix(object __instance)
         {
-            CameraAccess.Forget(__0 as Array);
+            TerrainOverride.Apply(CameraAccess.ReadFeatureProvider(__instance));
         }
     }
 
     [HarmonyPatch]
-    internal static class ApplyTerrain
+    internal static class TerrainLayerChanged
+    {
+        private static WeakReference lastProvider;
+        private static MethodInfo update;
+        private static object normalOption;
+        private static MethodBase TargetMethod()
+        {
+            update = AccessTools.Method(CameraAccess.TerrainProvider, "SetCurrentCameraLayer");
+            if (update == null) throw new MissingMethodException("Terrain layer interface changed.");
+            normalOption = Enum.ToObject(update.GetParameters()[0].ParameterType, 0);
+            return update;
+        }
+        internal static void Restore()
+        {
+            object instance = lastProvider == null ? null : lastProvider.Target;
+            lastProvider = null;
+            if (instance == null) return;
+            var unityObject = instance as UnityEngine.Object;
+            if (instance is UnityEngine.Object && unityObject == null) return;
+            update.Invoke(instance, new object[] { normalOption, true });
+        }
+        private static void Prefix(object __instance, bool __1, out int __state)
+        {
+            // The game resends the layer when its index or hidden features change.
+            __state = __1 || CameraAccess.ReadHidden(__instance) != CameraAccess.ReadCurrentHidden(__instance)
+                ? int.MinValue : CameraAccess.ReadCurrentLayer(__instance);
+        }
+        private static void Postfix(object __instance, int __state)
+        {
+            if (CameraAccess.OverrideActive && __state != CameraAccess.ReadCurrentLayer(__instance))
+            {
+                if (lastProvider == null || !ReferenceEquals(lastProvider.Target, __instance))
+                    lastProvider = new WeakReference(__instance);
+                TerrainOverride.Apply(CameraAccess.ReadTerrainFeatureProvider(__instance));
+            }
+        }
+    }
+
+    internal static class FimsFade
+    {
+        private static Func<object> readController;
+        private static Func<object, bool> visible;
+        private static Func<object, int> status;
+        private static Func<object, object> renderer;
+        private static Action<object, float, float> setOpacity;
+        private static WeakReference fadedRenderer;
+
+        internal static void Initialize()
+        {
+            var presentation = Assembly.Load("Assembly-CSharp")
+                .GetType("Amplitude.Mercury.Presentation.Presentation", true);
+            var controllerField = AccessTools.Field(presentation, "PresentationFimsController");
+            var controller = controllerField.FieldType;
+            var visibleField = AccessTools.Field(controller, "isFimsRendererVisible");
+            var statusField = AccessTools.Field(controller, "fimsStatus");
+            var rendererField = AccessTools.Field(controller, "fimsRenderer");
+            var opacity = AccessTools.Method(rendererField.FieldType, "SetOpacity");
+            if (!controllerField.IsStatic || visibleField == null || statusField == null || opacity == null)
+                throw new MissingMemberException("FIMS interface changed.");
+            var obj = Expression.Parameter(typeof(object), "instance");
+            var instance = Expression.Convert(obj, controller);
+            readController = Expression.Lambda<Func<object>>(
+                Expression.Convert(Expression.Field(null, controllerField), typeof(object))).Compile();
+            visible = Expression.Lambda<Func<object, bool>>(Expression.Field(instance, visibleField), obj).Compile();
+            status = Expression.Lambda<Func<object, int>>(
+                Expression.Convert(Expression.Field(instance, statusField), typeof(int)), obj).Compile();
+            renderer = Expression.Lambda<Func<object, object>>(
+                Expression.Convert(Expression.Field(instance, rendererField), typeof(object)), obj).Compile();
+            var target = Expression.Parameter(typeof(float), "target");
+            var speed = Expression.Parameter(typeof(float), "speed");
+            setOpacity = Expression.Lambda<Action<object, float, float>>(
+                Expression.Call(Expression.Convert(obj, rendererField.FieldType), opacity, target, speed),
+                obj, target, speed).Compile();
+        }
+
+        private static bool Alive(object obj)
+        {
+            if (obj == null) return false;
+            var unity = obj as UnityEngine.Object;
+            return !(obj is UnityEngine.Object) || unity != null;
+        }
+
+        internal static void Update(object camera)
+        {
+            object control = readController();
+            object effect = Alive(control) ? renderer(control) : null;
+            bool showing = Alive(effect) && visible(control);
+            // Status 1 means ordinary map yields only. Other bits include placement feedback.
+            bool hide = Plugin.Enabled && CameraAccess.OverrideActive &&
+                showing && status(control) == 1 && CameraAccess.ReadNativePaper(camera);
+            object previous = fadedRenderer == null ? null : fadedRenderer.Target;
+            if (hide && !ReferenceEquals(previous, effect))
+            {
+                setOpacity(effect, 0f, 5f);
+                fadedRenderer = new WeakReference(effect);
+            }
+            else if (!hide && fadedRenderer != null)
+            {
+                fadedRenderer = null;
+                if (ReferenceEquals(previous, effect) && showing)
+                    setOpacity(effect, 1f, 5f);
+            }
+        }
+    }
+
+    [HarmonyPatch]
+    internal static class FimsFadeUpdate
     {
         private static bool failed;
         private static MethodBase TargetMethod()
         {
-            return AccessTools.Method(CameraAccess.Provider, "SetCurrentCameraLayer");
+            return AccessTools.Method(CameraAccess.Controller, "OnLateUpdate");
         }
-        private static void Prefix(object __instance, ref bool __1)
+        private static void Postfix(object __instance)
         {
             if (failed) return;
-            try
-            {
-                var layers = CameraAccess.ReadSorted(__instance) as Array;
-                if (layers == null || layers.Length == 0) return;
-                var state = CameraAccess.State(layers);
-                bool real = false;
-                if (Plugin.Enabled)
-                {
-                    object provider = CameraAccess.ReadProvider(__instance);
-                    if (provider != null)
-                        real = CameraAccess.ReadZoom(provider) <= Plugin.MaxZoom;
-                }
-                if (real != state.Applied)
-                {
-                    state.Apply(layers, real);
-                    __1 = true;
-                }
-            }
+            try { FimsFade.Update(__instance); }
             catch (Exception ex)
             {
                 failed = true;
-                if (Plugin.Log != null) Plugin.Log.LogError("Camera adjustment stopped. Restart with the plugin removed if needed. " + ex);
+                if (Plugin.Log != null) Plugin.Log.LogError("FIMS fade stopped. " + ex);
             }
         }
     }
 }
-
-
 
 

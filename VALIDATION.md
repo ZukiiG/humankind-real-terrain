@@ -1,13 +1,5 @@
-# Validation record
+# Validation
 
-- Built with optimization enabled against the local Windows HUMANKIND and BepInEx 5.4.21 assemblies.
-- Resolved all Harmony patches in a standalone .NET test harness.
-- Verified that applying the terrain override preserves unrelated feature bits and that restoring returns the original flags.
+The 1.0.3 RC2 build compiled with BepInEx 5.4.21. Standalone checks resolved the game interfaces and Harmony patches and passed zoom threshold tests.
 
-Live Unity rendering and the settings window still need a gameplay check.
-
-The default settings key was changed for this revision. Live gameplay remains unverified.
-
-
-BepInEx 5.4.23.6 Windows x64 was downloaded from the official release. Both plugins compiled against its core assemblies, and standalone Harmony patch resolution passed for both the 5.4.21-built DLLs and the 5.4.23.6-built DLLs. No live Unity gameplay test was performed on 5.4.23.6.
-
+The preceding terrain fix was confirmed working in game by the user. Religion/influence transitions and yield fading in RC2 still require live visual verification.
