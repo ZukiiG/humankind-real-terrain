@@ -28,7 +28,7 @@ Close the game and remove `BepInEx\plugins\RealTerrain.dll`. The optional settin
 
 If F11 does not open the menu, check that BepInEx loaded and that only one copy of the DLL is installed. Check `BepInEx\LogOutput.log` for Humankind Real Terrain messages. The menu key can be changed in the configuration file while the game is closed.
 
-BepInEx 5.4.21 is the recommended version. Other versions, including BepInEx 6, have not been verified for this build.
+BepInEx 5.4.21 is the recommended version.
 
 ## Source and build
 
