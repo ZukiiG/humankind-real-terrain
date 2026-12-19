@@ -24,6 +24,7 @@ Select **Restore vanilla** to disable the override and save that choice.
 ## Uninstall
 
 Remove `BepInEx\plugins\RealTerrain.dll`. 
+
 The optional settings file is `BepInEx\config\local.humankind.realterrain.cfg`.
 
 ## Troubleshooting
