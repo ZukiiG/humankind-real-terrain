@@ -30,8 +30,7 @@ If F11 does not open the menu, check that BepInEx loaded and that only one copy 
 
 BepInEx 5.4.21 is the recommended version. Other versions, including BepInEx 6, have not been verified for this build.
 
-## Source and validation
+## Source and build
 
 The source is in `Source\RealTerrain.cs`. On Windows, run `Build.ps1 -GamePath "C:\Path\To\HUMANKIND"` in PowerShell with BepInEx installed in the game folder.
 
-The plugin compiled and passed standalone initialization, Harmony patch resolution and zoom threshold checks against the local game assemblies. The latest religion/influence and yield-fade changes still need an in-game visual check.
