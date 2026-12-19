@@ -41,4 +41,4 @@ The source is in `Source\RealTerrain.cs`. On Windows, run `Build.ps1 -GamePath "
 
 ## Credits
 
-Developed by OpenAI Codex with direction from ZukiiG.
+Created by OpenAI Codex in collaboration with ZukiiG, who guided the design and features.
