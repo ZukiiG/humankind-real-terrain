@@ -39,3 +39,6 @@ BepInEx 5.4.21 is the recommended version.
 
 The source is in `Source\RealTerrain.cs`. On Windows, run `Build.ps1 -GamePath "C:\Path\To\HUMANKIND"` in PowerShell with BepInEx installed in the game folder.
 
+## Credits
+
+Developed by OpenAI Codex with direction from ZukiiG.
