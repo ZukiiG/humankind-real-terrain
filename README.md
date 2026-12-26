@@ -6,20 +6,23 @@ Version 1.0.4 is a BepInEx 5 plugin.
 
 ## Installation
 
-1. Close HUMANKIND.
-2. If needed, install [BepInEx 5.4.21](https://github.com/BepInEx/BepInEx/releases/tag/v5.4.21) beside `Humankind.exe`. Launch the game once, then close it.
-3. Extract the mod archive and copy only `RealTerrain.dll` into `BepInEx\plugins` in the game folder. Replace any previous copy.
-4. Launch HUMANKIND and press **F11**.
+1. Install BepInEx, download [BepInEx 5.4.21](https://github.com/BepInEx/BepInEx/releases/tag/v5.4.21) and extract the package into the HUMANKIND folder beside `Humankind.exe`.
+2. Launch the game once, then close it.
+3. Download this repository with **Code → Download ZIP** and extract it.
+4. Copy `RealTerrain.dll` into `BepInEx\plugins` inside the game folder, replacing any previous copy.
+5. Launch HUMANKIND normally and press **F11** for settings.
 
 ## Usage
 
-Enable **Use realistic terrain**, set the maximum zoom ratio to **1.00**, then select **Apply and save**. Lower the maximum ratio to let the paper map take over earlier. **Restore vanilla** disables the override and saves that choice.
+Enable **Use realistic terrain**, set the maximum zoom ratio to **1.00**, then select **Apply and save**. 
+Lower the maximum ratio to let the paper map take over earlier. 
+**Restore vanilla** disables the override and saves that choice.
 
 The configuration file is `BepInEx\config\local.humankind.realterrain.cfg`. Existing settings are compatible. To change the menu key, edit the file while the game is closed.
 
 ## Uninstall
 
-Close the game and remove `BepInEx\plugins\RealTerrain.dll`. The settings file is optional.
+Simply remove `BepInEx\plugins\RealTerrain.dll`. The settings file is optional.
 
 ## Troubleshooting
 
