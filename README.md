@@ -1,43 +1,33 @@
 # Humankind Real Terrain
 
-Keep HUMANKIND's detailed, full-color terrain visible when zooming out. The game retains its normal terrain selection in the religion and influence views, and ordinary yield icons fade at the original paper-map zoom. District placement feedback stays visible.
+Keep HUMANKIND's detailed, full-color terrain visible when zooming out. The religion and influence views use the game's own terrain selection. Ordinary yield icons fade at the original paper-map zoom. District placement feedback stays visible.
 
-Version 1.0.3 is a BepInEx 5 plugin.
+Version 1.0.4 is a BepInEx 5 plugin.
 
 ## Installation
 
-1. Install BepInEx, download [BepInEx 5.4.21](https://github.com/BepInEx/BepInEx/releases/tag/v5.4.21) and extract the package into the HUMANKIND folder beside `Humankind.exe`.
-2. Launch the game once, then close it.
-3. Download this repository with **Code → Download ZIP** and extract it.
-4. Copy `RealTerrain.dll` into `BepInEx\plugins` inside the game folder.
-5. Launch HUMANKIND normally.
+1. Close HUMANKIND.
+2. If needed, install [BepInEx 5.4.21](https://github.com/BepInEx/BepInEx/releases/tag/v5.4.21) beside `Humankind.exe`. Launch the game once, then close it.
+3. Extract the mod archive and copy only `RealTerrain.dll` into `BepInEx\plugins` in the game folder. Replace any previous copy.
+4. Launch HUMANKIND and press **F11**.
 
 ## Usage
 
-Press **F11** to open the settings. Enable **Use realistic terrain**, set the maximum zoom ratio to **1.00**, then select **Apply and save**. The full-color terrain remains visible at all zoom levels outside the religion and influence views.
+Enable **Use realistic terrain**, set the maximum zoom ratio to **1.00**, then select **Apply and save**. Lower the maximum ratio to let the paper map take over earlier. **Restore vanilla** disables the override and saves that choice.
 
-Lower the maximum ratio if you want the paper map to take over earlier. Religion and influence views follow the game's terrain selection automatically. 
-Ordinary FIMS yield icons fade when the original camera layer would switch to paper. Placement feedback remains visible.
-
-Select **Restore vanilla** to disable the override and save that choice.
+The configuration file is `BepInEx\config\local.humankind.realterrain.cfg`. Existing settings are compatible. To change the menu key, edit the file while the game is closed.
 
 ## Uninstall
 
-Remove `BepInEx\plugins\RealTerrain.dll`. 
-
-The optional settings file is `BepInEx\config\local.humankind.realterrain.cfg`.
+Close the game and remove `BepInEx\plugins\RealTerrain.dll`. The settings file is optional.
 
 ## Troubleshooting
 
-If F11 does not open the menu, check that BepInEx loaded and that only one copy of the DLL is installed. 
-Check `BepInEx\LogOutput.log` for Humankind Real Terrain messages. 
-The menu key can be changed in the configuration file while the game is closed.
-
-BepInEx 5.4.21 is the recommended version.
+Check `BepInEx\LogOutput.log` for Humankind Real Terrain messages. Confirm that BepInEx loaded and only one copy of the plugin is installed. Replace the DLL with your backup to roll back.
 
 ## Source and build
 
-The source is in `Source\RealTerrain.cs`. On Windows, run `Build.ps1 -GamePath "C:\Path\To\HUMANKIND"` in PowerShell with BepInEx installed in the game folder.
+The source is in `Source\RealTerrain.cs`. With BepInEx installed, run `Build.ps1 -GamePath "C:\Path\To\HUMANKIND"` from the project directory on Windows.
 
 ## Credits
 
